@@ -718,7 +718,7 @@
             accept=".json,application/json"
             hidden
           /><button class="btn" id="printAll">▤ PDF de todas as páginas</button
-          ><button class="btn" id="deletePage">Excluir página</button
+          ><button class="btn" id="deletePage">Excluir páginas</button
           ><button class="btn primary" id="print">
             Imprimir / PDF desta página ↗
           </button>
@@ -742,6 +742,16 @@
             Substituir dados deste aparelho
           </button>
         </div>
+      </section>
+      <section class="panel screen-only" id="deletePagePanel" hidden style="padding: 16px 18px; margin: -8px 0 18px">
+        <h2 class="section-title">Excluir páginas desta pasta</h2>
+        <div class="subtle" style="margin: 5px 0 10px">Marque as páginas que deseja excluir. Você pode selecionar todas e deixar a pasta vazia.</div>
+        <div class="actions" style="margin-bottom: 9px">
+          <button class="btn" id="selectAllPages">Selecionar todas</button>
+          <button class="btn" id="clearPageSelection">Desmarcar todas</button>
+          <button class="btn" id="deleteSelectedPages">Excluir selecionadas (<span id="selectedPageCount">0</span>)</button>
+        </div>
+        <div id="deletePageList" style="display:grid;gap:5px;max-height:260px;overflow:auto"></div>
       </section>
       <section
         class="panel screen-only"
@@ -976,7 +986,6 @@
           folder.id ||= `folder-${index + 1}`;
           folder.name = String(folder.name || `Pasta ${index + 1}`);
           if (!Array.isArray(folder.pages)) folder.pages = [];
-          if (!folder.pages.length) folder.pages.push(fresh());
         });
         let activeFolder = state.folders.find((folder) => folder.id === state.activeFolderId);
         if (!activeFolder) activeFolder = state.folders[0];
@@ -993,7 +1002,6 @@
       state.pages = state.folders.find((folder) => folder.id === state.activeFolderId).pages;
       state.active = Math.max(0, state.pages.indexOf(initiallyActivePage));
       if (!state.criteria) state.criteria = structuredClone(defaultCriteria);
-      if (!state.pages?.length) state.pages = [fresh()];
       if (!Array.isArray(state.lots)) state.lots = [];
       if (!state.view) state.view = "pages";
       function standardNumber(value, key) {
@@ -1382,6 +1390,11 @@
       }
       function renderSheet() {
         const p = page();
+        if (!p) {
+          $("#sheet").innerHTML = `<div style="padding:32px;text-align:center"><h2 class="section-title">Esta pasta está vazia</h2><p class="subtle">Crie uma página para começar a registrar medições.</p><button class="btn primary" id="createFirstPage">＋ Criar primeira página</button></div>`;
+          $("#createFirstPage").onclick = () => $("#newPage").click();
+          return;
+        }
         const pageGroups = groupsFor(p);
         $("#sheet").innerHTML = `${
           p.simulated ? "" : ""
@@ -1546,7 +1559,7 @@ ${pageGroups
           ["reviewer", "reviewer"],
           ["pageNo", "page"],
         ])
-          $("#" + id).value = p[key] ?? "";
+          $("#" + id).value = p?.[key] ?? "";
         $("#autoMode").checked = state.auto;
       }
       function renderAll() {
@@ -1554,8 +1567,13 @@ ${pageGroups
         tabsUI();
         syncMeta();
         criteriaUI();
+        const hasPages = state.pages.length > 0;
         for (const id of ["deletePage", "print", "demoCurrent", "demoAll"])
-          $("#" + id).hidden = state.view === "lots";
+          $("#" + id).hidden = state.view === "lots" || (!hasPages && id !== "deletePage");
+        $("#printAll").disabled = !hasPages;
+        for (const id of ["recordDate", "equipment", "responsible", "reviewer", "pageNo", "autoMode"])
+          $("#" + id).disabled = !hasPages;
+        if (!$("#deletePagePanel").hidden) renderDeletePageList();
         if (state.view === "lots") renderLots();
         else renderSheet();
       }
@@ -1573,6 +1591,8 @@ ${pageGroups
       function switchFolder(id) {
         const folder = state.folders.find((item) => item.id === id);
         if (!folder || folder.id === state.activeFolderId) return;
+        selectedDeleteIndexes.clear();
+        $("#deletePagePanel").hidden = true;
         persist();
         state.activeFolderId = folder.id;
         state.pages = folder.pages;
@@ -1625,12 +1645,14 @@ ${pageGroups
         ["pageNo", "page"],
       ].forEach(([id, key]) =>
         $("#" + id).addEventListener("input", (e) => {
+          if (!page()) return;
           page()[key] =
             key === "page" ? Number(e.target.value) : e.target.value;
           persist();
           if (key === "page") tabsUI();
           if (key === "date") {
             const current = page();
+            selectedDeleteIndexes.clear();
             renumberPages(state.pages);
             state.active = state.pages.indexOf(current);
             persist();
@@ -1645,6 +1667,7 @@ ${pageGroups
       $("#newPage").onclick = () => {
         const n = fresh();
         state.pages.push(n);
+        selectedDeleteIndexes.clear();
         renumberPages(state.pages);
         state.active = state.pages.length - 1;
         state.view = "pages";
@@ -1652,20 +1675,68 @@ ${pageGroups
         renderAll();
         window.scrollTo({ top: 0, behavior: "smooth" });
       };
+      const selectedDeleteIndexes = new Set();
+      function renderDeletePageList() {
+        const list = $("#deletePageList");
+        list.replaceChildren();
+        state.pages.forEach((item, index) => {
+          const label = document.createElement("label");
+          label.style.cssText = "display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = selectedDeleteIndexes.has(index);
+          checkbox.addEventListener("change", () => {
+            if (checkbox.checked) selectedDeleteIndexes.add(index);
+            else selectedDeleteIndexes.delete(index);
+            $("#selectedPageCount").textContent = String(selectedDeleteIndexes.size);
+          });
+          const date = item.date ? new Date(item.date + "T12:00:00").toLocaleDateString("pt-BR") : "sem data";
+          const description = document.createElement("span");
+          description.textContent = `Página ${item.page || index + 1} · ${date}`;
+          label.append(checkbox, description);
+          list.appendChild(label);
+        });
+        if (!state.pages.length) {
+          const empty = document.createElement("div");
+          empty.className = "subtle";
+          empty.textContent = "Esta pasta não tem páginas.";
+          list.appendChild(empty);
+        }
+        $("#selectedPageCount").textContent = String(selectedDeleteIndexes.size);
+        $("#deleteSelectedPages").disabled = selectedDeleteIndexes.size === 0;
+      }
       $("#deletePage").onclick = () => {
-        if (state.pages.length === 1) {
-          toast("O caderno precisa manter pelo menos uma página");
+        $("#deletePagePanel").hidden = !$("#deletePagePanel").hidden;
+        if (!$("#deletePagePanel").hidden) renderDeletePageList();
+      };
+      $("#selectAllPages").onclick = () => {
+        state.pages.forEach((_, index) => selectedDeleteIndexes.add(index));
+        renderDeletePageList();
+      };
+      $("#clearPageSelection").onclick = () => {
+        selectedDeleteIndexes.clear();
+        renderDeletePageList();
+      };
+      $("#deleteSelectedPages").onclick = () => {
+        const indexes = [...selectedDeleteIndexes].filter((index) => index >= 0 && index < state.pages.length);
+        if (!indexes.length) {
+          toast("Selecione ao menos uma página para excluir");
           return;
         }
-        const p = page();
-        const label = `página ${p.page || state.active + 1}${p.date ? " (" + new Date(p.date + "T12:00:00").toLocaleDateString("pt-BR") + ")" : ""}`;
-        if (!confirm(`Excluir a ${label}? Esta ação remove os dados dessa página deste navegador.`)) return;
-        state.pages.splice(state.active, 1);
+        if (!confirm(`Excluir ${indexes.length} página(s) selecionada(s) da pasta atual? ${indexes.length === state.pages.length ? "A pasta ficará sem páginas." : "Esta ação não pode ser desfeita."}`)) return;
+        const activePage = page();
+        const oldActiveIndex = state.active;
+        const indexSet = new Set(indexes);
+        state.pages = state.pages.filter((_, index) => !indexSet.has(index));
         renumberPages(state.pages);
-        state.active = Math.min(state.active, state.pages.length - 1);
+        const preservedIndex = state.pages.indexOf(activePage);
+        state.active = preservedIndex >= 0 ? preservedIndex : Math.max(0, Math.min(oldActiveIndex, state.pages.length - 1));
+        selectedDeleteIndexes.clear();
+        state.view = "pages";
         persist();
         renderAll();
-        toast("Página excluída");
+        $("#deletePagePanel").hidden = true;
+        toast(`${indexes.length} página(s) excluída(s)`);
       };
       const today = new Date();
       const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
@@ -1709,6 +1780,7 @@ ${pageGroups
           n.date = date;
           state.pages.push(n);
         }
+        selectedDeleteIndexes.clear();
         renumberPages(state.pages);
         state.active = state.pages.findIndex((p) => p.date === dates[0]);
         state.view = "pages";
@@ -1744,10 +1816,12 @@ ${pageGroups
         }
         if (!confirm(`Excluir ${removed.length} página(s) de ${dates[0]} a ${dates[dates.length - 1]} da pasta “${state.folders.find((folder) => folder.id === state.activeFolderId)?.name}”? Esta ação não pode ser desfeita.`)) return;
         const activePage = page();
+        const oldActiveIndex = state.active;
         state.pages = state.pages.filter((item) => !dateSet.has(item.date));
-        if (!state.pages.length) state.pages = [fresh()];
+        selectedDeleteIndexes.clear();
         renumberPages(state.pages);
-        state.active = Math.max(0, state.pages.indexOf(activePage));
+        const preservedIndex = state.pages.indexOf(activePage);
+        state.active = preservedIndex >= 0 ? preservedIndex : Math.max(0, Math.min(oldActiveIndex, state.pages.length - 1));
         state.view = "pages";
         persist();
         renderAll();
@@ -1996,8 +2070,7 @@ ${pageGroups
           data.app !== "REN-AMS-001-Caderno" ||
           data.version !== 1 ||
           !data.state ||
-          !Array.isArray(data.state.pages) ||
-          data.state.pages.length === 0
+          !Array.isArray(data.state.pages)
         )
           throw Error(
             "O arquivo não parece ser um backup válido deste caderno."
@@ -2094,6 +2167,7 @@ ${pageGroups
       $("#backupMerge").onclick = () => {
         if (!pendingBackup) return toast("Selecione primeiro um backup válido");
         mergeBackup(pendingBackup);
+        selectedDeleteIndexes.clear();
         pendingBackup = null;
         persist();
         renderAll();
@@ -2110,6 +2184,7 @@ ${pageGroups
           return;
         state = { ...pendingBackup, active: 0, lots: pendingBackup.lots || [], view: "pages" };
         ensureFolders();
+        selectedDeleteIndexes.clear();
         pendingBackup = null;
         persist();
         renderAll();
