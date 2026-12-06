@@ -1888,6 +1888,9 @@ ${pageGroups
         const offset = slot ? 497 : 0;
         let html = "";
         const put = (x, y, value, width = 74, font = 7) => { html += officialText(x, y + offset, value, width, font); };
+        const putLower = (x, y, value, width = 74, font = 7, secondSlotAdjustment = 0) => {
+          html += officialText(x, y + offset + (slot ? secondSlotAdjustment : 0), value, width, font);
+        };
         const pHCount = pageData.activity === "calibration" ? 5 : 3;
         put(286, 204, pageData.date ? new Date(pageData.date + "T12:00:00").toLocaleDateString("pt-BR") : "", 190, 7);
         put(733, 204, pageData.activity === "calibration" ? "✓" : "", 15, 9);
@@ -1927,20 +1930,20 @@ ${pageGroups
           const id = `turb-${standard}`;
           const entry = pageData.rows?.[id] || {};
           const selected = Number(entry.standard ?? standard);
-          put(fieldX[standard], 570, state.criteria.turbH.items[selected]?.p, 78);
-          put(fieldX[standard], 592, officialLot(entry), 88, 6.2);
-          put(fieldX[standard], 615, entry.obtained, 82);
-          put(fieldX[standard], 641, officialStatus(pageData, id, "turbH", selected), 78);
+          putLower(fieldX[standard], 570, state.criteria.turbH.items[selected]?.p, 78, 7, -8);
+          putLower(fieldX[standard], 592, officialLot(entry), 88, 6.2, -10);
+          putLower(fieldX[standard], 615, entry.obtained, 82, 7, -13);
+          putLower(fieldX[standard], 641, officialStatus(pageData, id, "turbH", selected), 78, 7, -13);
         }
         if (pageData.activity !== "calibration" && isMonday(pageData.date) && pageData.potableCollected) {
           const chlorine = pageData.rows?.chlorine || {};
-          put(602, 570, state.criteria.chlorine.items[0]?.p, 82);
-          put(602, 592, officialLot(chlorine), 88, 6.2);
-          put(602, 615, chlorine.obtained, 82);
-          put(602, 641, officialStatus(pageData, "chlorine", "chlorine", 0), 78);
+          putLower(602, 570, state.criteria.chlorine.items[0]?.p, 82, 7, -8);
+          putLower(602, 592, officialLot(chlorine), 88, 6.2, -10);
+          putLower(602, 615, chlorine.obtained, 82, 7, -13);
+          putLower(602, 641, officialStatus(pageData, "chlorine", "chlorine", 0), 78, 7, -13);
         }
-        html += officialNote(310, 671 + offset, pageData.notes);
-        put(553, 671, pageData.responsible, 190, 7);
+        html += officialNote(310, 671 + offset + (slot ? -15 : 0), pageData.notes);
+        putLower(553, 671, pageData.responsible, 190, 7, -15);
         if (pageData.simulated) {
           html += `<div style="position:absolute;left:${officialX(739)};top:${officialY(592 + offset)};transform:translate(-50%,-50%);width:${officialX(138)};height:${officialY(42)};border:0.6pt solid #9b3024;background:#fff;color:#9b3024;display:flex;align-items:center;justify-content:center;text-align:center;white-space:pre-line;font:700 7pt/1.2 Arial,Helvetica,sans-serif">DEMONSTRAÇÃO<br>DADOS FICTÍCIOS</div>`;
         }
