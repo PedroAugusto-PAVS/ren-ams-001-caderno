@@ -1885,6 +1885,7 @@ ${pageGroups
         let html = "";
         const put = (x, y, value, width = 74, font = 7) => { html += officialText(x, y + offset, value, width, font); };
         const pHCount = pageData.activity === "calibration" ? 5 : 3;
+        put(286, 204, pageData.date ? new Date(pageData.date + "T12:00:00").toLocaleDateString("pt-BR") : "", 190, 7);
         put(733, 204, pageData.activity === "calibration" ? "✓" : "", 15, 9);
         put(799, 204, pageData.activity === "calibration" ? "" : "✓", 15, 9);
         put(306, 224, pageData.ids?.multi || pageData.equipment, 180, 6.5);
@@ -1945,7 +1946,8 @@ ${pageGroups
         if (!pageData) return "";
         return officialText(260, 1182, pageData.reviewer, 290, 7) +
           officialText(518, 1182, pageData.date ? new Date(pageData.date + "T12:00:00").toLocaleDateString("pt-BR") : "", 135, 7) +
-          officialText(766, 1182, `${pageNumber} de ${totalPages}`, 120, 7);
+          officialText(770, 1182, pageNumber, 25, 7) +
+          officialText(816, 1182, totalPages, 25, 7);
       }
       $("#printAll").onclick = () =>
         printPages(state.pages.map((_, i) => i));
