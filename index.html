@@ -1820,7 +1820,11 @@ ${pageGroups
         renderAll();
 
       };
-      $("#print").onclick = () => printPages([state.active]);
+      $("#print").onclick = () => {
+        const indexes = [state.active];
+        if (state.active + 1 < state.pages.length) indexes.push(state.active + 1);
+        printPages(indexes);
+      };
       function printPages(indexes) {
         const batch = $("#printBatch");
         const pages = indexes
@@ -1945,7 +1949,6 @@ ${pageGroups
       function officialFooter(pageData, pageNumber, totalPages) {
         if (!pageData) return "";
         return officialText(260, 1182, pageData.reviewer, 290, 7) +
-          officialText(518, 1182, pageData.date ? new Date(pageData.date + "T12:00:00").toLocaleDateString("pt-BR") : "", 135, 7) +
           officialText(770, 1182, pageNumber, 25, 7) +
           officialText(816, 1182, totalPages, 25, 7);
       }
