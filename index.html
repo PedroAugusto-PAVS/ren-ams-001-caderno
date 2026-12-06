@@ -1827,10 +1827,6 @@ ${pageGroups
           .map((index) => state.pages[index])
           .filter(Boolean)
           .sort((a, b) => a.date.localeCompare(b.date) || (+a.page || 0) - (+b.page || 0));
-        if (pages.some((pageData) => pageData.simulated)) {
-          toast("O formulário oficial pode ser impresso com páginas preenchidas por medições reais.");
-          return;
-        }
         const physicalPages = Math.ceil(pages.length / 2);
         const html = [];
         for (let index = 0; index < physicalPages; index++) {
@@ -1940,6 +1936,9 @@ ${pageGroups
         }
         html += officialNote(310, 671 + offset, pageData.notes);
         put(553, 671, pageData.responsible, 190, 7);
+        if (pageData.simulated) {
+          html += `<div style="position:absolute;left:${officialX(739)};top:${officialY(592 + offset)};transform:translate(-50%,-50%);width:${officialX(138)};height:${officialY(42)};border:0.6pt solid #9b3024;background:#fff;color:#9b3024;display:flex;align-items:center;justify-content:center;text-align:center;white-space:pre-line;font:700 7pt/1.2 Arial,Helvetica,sans-serif">DEMONSTRAÇÃO<br>DADOS FICTÍCIOS</div>`;
+        }
         return html;
       }
       function officialFooter(pageData, pageNumber, totalPages) {
