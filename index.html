@@ -1944,9 +1944,6 @@ ${pageGroups
         }
         html += officialNote(310, 671 + offset + (slot ? -15 : 0), pageData.notes);
         putLower(553, 671, pageData.responsible, 190, 7, -15);
-        if (pageData.simulated) {
-          html += `<div style="position:absolute;left:${officialX(739)};top:${officialY(592 + offset)};transform:translate(-50%,-50%);width:${officialX(138)};height:${officialY(42)};border:0.6pt solid #9b3024;background:#fff;color:#9b3024;display:flex;align-items:center;justify-content:center;text-align:center;white-space:pre-line;font:700 7pt/1.2 Arial,Helvetica,sans-serif">DEMONSTRAÇÃO<br>DADOS FICTÍCIOS</div>`;
-        }
         return html;
       }
       function officialFooter(pageData, pageNumber, totalPages) {
