@@ -512,9 +512,45 @@
       .print-notes {
         display: none;
       }
+      .official-page {
+        position: relative;
+        width: 210mm;
+        height: 297mm;
+        overflow: hidden;
+        page-break-after: always;
+        break-after: page;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      .official-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+      .official-template {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 210mm;
+        height: 297mm;
+      }
+      .official-overlay {
+        position: absolute;
+        inset: 0;
+      }
+      .official-value {
+        position: absolute;
+        z-index: 1;
+        transform: translate(-50%, -50%);
+        font: 600 7pt/1 Arial, Helvetica, sans-serif;
+        color: #171717;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: clip;
+      }
       @media print {
         @page {
-          size: A4 landscape;
+          size: A4 portrait;
           margin: 0;
         }
         body {
@@ -631,27 +667,18 @@
           border-radius: 0;
           margin-bottom: 8px;
         }
-        .print-all #sheet {
+        body.print-all .shell {
           display: none !important;
         }
-        .print-all .print-batch {
+        body.print-all .print-batch {
           display: block !important;
         }
-        .print-batch .sheet {
-          width: 297mm;
-          height: 210mm;
-          min-height: 0;
+        .print-batch .official-page {
+          width: 210mm;
+          height: 297mm;
           margin: 0;
-          padding: 4mm 6mm;
-          page-break-after: always;
-          break-after: page;
           page-break-inside: avoid;
           break-inside: avoid;
-        }
-        .print-batch .sheet:last-child {
-          page-break-after: auto;
-          break-after: auto;
-          margin-bottom: 0;
         }
       }
     </style>
@@ -1795,43 +1822,26 @@ ${pageGroups
       };
       $("#print").onclick = () => printPages([state.active]);
       function printPages(indexes) {
-        const active = state.active;
-        const previousView = state.view;
         const batch = $("#printBatch");
-        indexes.sort((a, b) =>
-          state.pages[a].date.localeCompare(state.pages[b].date) ||
-          (+state.pages[a].page || 0) - (+state.pages[b].page || 0)
-        );
-        batch.innerHTML = "";
-        const html = [];
-        state.view = "pages";
-        for (const i of indexes) {
-          state.active = i;
-          renderSheet();
-          html.push(
-            `<article class="sheet">${$("#sheet").innerHTML}</article>`
-          );
+        const pages = indexes
+          .map((index) => state.pages[index])
+          .filter(Boolean)
+          .sort((a, b) => a.date.localeCompare(b.date) || (+a.page || 0) - (+b.page || 0));
+        if (pages.some((pageData) => pageData.simulated)) {
+          toast("O formulário oficial pode ser impresso com páginas preenchidas por medições reais.");
+          return;
         }
-        state.active = active;
-        state.view = previousView;
-        renderAll();
+        const physicalPages = Math.ceil(pages.length / 2);
+        const html = [];
+        for (let index = 0; index < physicalPages; index++) {
+          const first = pages[index * 2];
+          const second = pages[index * 2 + 1];
+          html.push(`<article class="official-page"><img class="official-template" src="REN-AMS-001-template.png" alt=""><div class="official-overlay">${officialSlot(first, 0)}${officialSlot(second, 1)}${officialFooter(first, index + 1, physicalPages)}</div></article>`);
+        }
         batch.innerHTML = html.join("");
+        const images = [...batch.querySelectorAll("img")];
+        Promise.all(images.map((image) => image.decode().catch(() => {}))).then(() => {
         document.body.classList.add("print-all");
-        window.addEventListener(
-          "beforeprint",
-          () => {
-            for (const sheet of batch.querySelectorAll(".sheet")) {
-              const available = sheet.clientHeight;
-              const content = sheet.scrollHeight;
-              if (available > 0 && content > available) {
-                const scale = Math.min(1, available / content);
-                sheet.style.transform = `scale(${scale})`;
-                sheet.style.transformOrigin = "top center";
-              }
-            }
-          },
-          { once: true }
-        );
         window.addEventListener(
           "afterprint",
           () => {
@@ -1842,6 +1852,101 @@ ${pageGroups
           { once: true }
         );
         window.print();
+        });
+      }
+      const officialX = (pixels) => `${(pixels / 910) * 100}%`;
+      const officialY = (pixels) => `${(pixels / 1287) * 100}%`;
+      function officialText(x, y, value, width = 70, font = 7) {
+        if (value === undefined || value === null || value === "") return "";
+        return `<span class="official-value" style="left:${officialX(x)};top:${officialY(y)};width:${officialX(width)};font-size:${font}pt">${esc(String(value))}</span>`;
+      }
+      function officialNote(x, y, value, width = 280) {
+        if (!value) return "";
+        return `<span class="official-value" style="left:${officialX(x)};top:${officialY(y)};width:${officialX(width)};height:${officialY(21)};font-size:6.5pt;line-height:1.1;text-align:left;white-space:pre-wrap">${esc(String(value))}</span>`;
+      }
+      function officialLot(entry) {
+        if (!entry) return "";
+        return state.lots.find((lot) => lot.id === entry.lotRef)?.code || entry.lot || "";
+      }
+      function officialStatus(pageData, id, key, standard) {
+        const entry = pageData.rows?.[id] || {};
+        if (state.auto) {
+          const item = state.criteria[key]?.items?.[standard];
+          const obtained = parseNum(entry.obtained);
+          if (!item || !Number.isFinite(obtained)) return "";
+          if (item.tolerance !== undefined) {
+            const reference = parseNum(entry.reference);
+            if (!Number.isFinite(reference)) return "";
+            return obtained >= item.min && obtained <= item.max && reference >= item.min && reference <= item.max && Math.abs(obtained - reference) <= item.tolerance ? "C" : "NC";
+          }
+          return obtained >= item.min && obtained <= item.max ? "C" : "NC";
+        }
+        return entry.status === "C" ? "C" : entry.status === "NC" ? "NC" : "";
+      }
+      function officialSlot(pageData, slot) {
+        if (!pageData) return "";
+        const offset = slot ? 497 : 0;
+        let html = "";
+        const put = (x, y, value, width = 74, font = 7) => { html += officialText(x, y + offset, value, width, font); };
+        const pHCount = pageData.activity === "calibration" ? 5 : 3;
+        put(733, 204, pageData.activity === "calibration" ? "✓" : "", 15, 9);
+        put(799, 204, pageData.activity === "calibration" ? "" : "✓", 15, 9);
+        put(306, 224, pageData.ids?.multi || pageData.equipment, 180, 6.5);
+        const phCenters = [216, 310, 404, 504, 602];
+        for (let standard = 0; standard < pHCount; standard++) {
+          const id = `ph-${standard}`;
+          const entry = pageData.rows?.[id] || {};
+          const selected = Number(entry.standard ?? standard);
+          const label = state.criteria.ph.items[selected]?.p;
+          put(phCenters[standard], 278, label, 75, 7);
+          put(phCenters[standard], 300, officialLot(entry), 85, 6.2);
+          put(phCenters[standard], 322, entry.obtained, 80, 7);
+          put(phCenters[standard], 346, officialStatus(pageData, id, "ph", selected), 75, 7);
+        }
+        const cond = pageData.rows?.conductivity || {};
+        const condStandard = Number(cond.standard ?? 0);
+        const condX = 698;
+        put(condX, 278, state.criteria.cond.items[condStandard]?.p, 75);
+        put(condX, 300, officialLot(cond), 85, 6.2);
+        put(condX, 322, cond.obtained, 80);
+        put(condX, 346, officialStatus(pageData, "conductivity", "cond", condStandard), 75);
+        const oxygen = pageData.rows?.oxygen || {};
+        put(504, 414, state.criteria.oxygen.items[0]?.p, 78);
+        put(504, 436, officialLot(oxygen), 90, 6.2);
+        put(504, 462, oxygen.obtained, 86);
+        put(504, 488, officialStatus(pageData, "oxygen", "oxygen", 0), 78);
+        const orp = pageData.rows?.orp || {};
+        const orpStandard = Number(orp.standard ?? 0);
+        put(602, 414, state.criteria.orp.items[orpStandard]?.p, 78);
+        put(602, 436, officialLot(orp), 90, 6.2);
+        put(602, 462, orp.obtained, 86);
+        put(602, 488, officialStatus(pageData, "orp", "orp", orpStandard), 78);
+        const fieldX = [216, 310, 404];
+        for (let standard = 0; standard < 3; standard++) {
+          const id = `turb-${standard}`;
+          const entry = pageData.rows?.[id] || {};
+          const selected = Number(entry.standard ?? standard);
+          put(fieldX[standard], 570, state.criteria.turbH.items[selected]?.p, 78);
+          put(fieldX[standard], 592, officialLot(entry), 88, 6.2);
+          put(fieldX[standard], 615, entry.obtained, 82);
+          put(fieldX[standard], 641, officialStatus(pageData, id, "turbH", selected), 78);
+        }
+        if (pageData.activity !== "calibration" && isMonday(pageData.date) && pageData.potableCollected) {
+          const chlorine = pageData.rows?.chlorine || {};
+          put(602, 570, state.criteria.chlorine.items[0]?.p, 82);
+          put(602, 592, officialLot(chlorine), 88, 6.2);
+          put(602, 615, chlorine.obtained, 82);
+          put(602, 641, officialStatus(pageData, "chlorine", "chlorine", 0), 78);
+        }
+        html += officialNote(310, 671 + offset, pageData.notes);
+        put(553, 671, pageData.responsible, 190, 7);
+        return html;
+      }
+      function officialFooter(pageData, pageNumber, totalPages) {
+        if (!pageData) return "";
+        return officialText(260, 1182, pageData.reviewer, 290, 7) +
+          officialText(518, 1182, pageData.date ? new Date(pageData.date + "T12:00:00").toLocaleDateString("pt-BR") : "", 135, 7) +
+          officialText(766, 1182, `${pageNumber} de ${totalPages}`, 120, 7);
       }
       $("#printAll").onclick = () =>
         printPages(state.pages.map((_, i) => i));
