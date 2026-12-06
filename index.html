@@ -1888,7 +1888,6 @@ ${pageGroups
         const chlorineApplies = pageData.activity !== "calibration" && isMonday(pageData.date) && pageData.potableCollected;
         if (!chlorineApplies) blankColumn(columns.fieldChlorine, rows.field);
         if (!String(pageData.notes || "").trim()) html += officialSlash(168, 453, rows.observations[0], rows.observations[1]);
-        if (!String(pageData.responsible || "").trim()) html += officialSlash(651, 825, rows.observations[0], rows.observations[1]);
         return html;
       }
       function officialNote(x, y, value, width = 280) {
@@ -1924,8 +1923,8 @@ ${pageGroups
         };
         const pHCount = pageData.activity === "calibration" ? 5 : 3;
         put(286, 204, pageData.date ? new Date(pageData.date + "T12:00:00").toLocaleDateString("pt-BR") : "", 190, 7);
-        put(733, 204, pageData.activity === "calibration" ? "✓" : "", 15, 9);
-        put(799, 204, pageData.activity === "calibration" ? "" : "✓", 15, 9);
+        put(733, 204, pageData.activity === "calibration" ? "X" : "", 15, 7);
+        put(806, 204, pageData.activity === "calibration" ? "" : "X", 15, 7);
         put(306, 224, pageData.ids?.multi || pageData.equipment, 180, 6.5);
         const phCenters = [216, 310, 404, 504, 602];
         for (let standard = 0; standard < pHCount; standard++) {
