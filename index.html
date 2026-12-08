@@ -1956,8 +1956,6 @@ ${pageGroups
         columns.ph.forEach((x, index) => {
           if (index >= phCount) blankColumn(x, rows.top);
         });
-        blankColumn(columns.topCond[1], rows.top);
-        columns.middleCond.forEach((x) => blankColumn(x, rows.middle));
         blankColumn(columns.fieldTurbidity[3], rows.field);
         const chlorineApplies = pageData.activity !== "calibration" && isMonday(pageData.date) && pageData.potableCollected;
         if (!chlorineApplies) blankColumn(columns.fieldChlorine, rows.field);
@@ -2013,11 +2011,14 @@ ${pageGroups
         }
         const cond = pageData.rows?.conductivity || {};
         const condStandard = Number(cond.standard ?? 0);
+        const condPattern = state.criteria.cond.items[condStandard]?.p || "1413";
         const condX = 698;
-        put(condX, 278, state.criteria.cond.items[condStandard]?.p, 75);
+        put(condX, 278, condPattern, 75);
         put(condX, 300, officialLot(cond), 85, 6.2);
         put(condX, 322, cond.obtained, 80);
         put(condX, 346, officialStatus(pageData, "conductivity", "cond", condStandard), 75);
+        put(785, 278, condPattern, 75);
+        for (const x of [216, 310, 404]) put(x, 414, condPattern, 75);
         const oxygen = pageData.rows?.oxygen || {};
         put(504, 414, state.criteria.oxygen.items[0]?.p, 78);
         put(504, 436, officialLot(oxygen), 90, 6.2);
