@@ -1966,9 +1966,12 @@ ${pageGroups
         if (!value) return "";
         return `<span class="official-value" style="left:${officialX(x)};top:${officialY(y)};width:${officialX(width)};height:${officialY(21)};font-size:6.5pt;line-height:1.1;text-align:left;white-space:pre-wrap">${esc(String(value))}</span>`;
       }
-      function officialLot(entry) {
+      function officialLot(entry, key, standard) {
         if (!entry) return "";
-        return state.lots.find((lot) => lot.id === entry.lotRef)?.code || entry.lot || "";
+        const selected = state.lots.find((lot) => lot.id === entry.lotRef);
+        if (selected?.code) return selected.code;
+        if (entry.manualLot || entry.lot) return entry.lot || "";
+        return preferredLot(key, standard)?.code || "";
       }
       function officialStatus(pageData, id, key, standard) {
         const entry = pageData.rows?.[id] || {};
@@ -2005,7 +2008,7 @@ ${pageGroups
           const selected = Number(entry.standard ?? standard);
           const label = state.criteria.ph.items[selected]?.p;
           put(phCenters[standard], 278, label, 75, 7);
-          put(phCenters[standard], 300, officialLot(entry), 85, 6.2);
+          put(phCenters[standard], 300, officialLot(entry, "ph", selected), 85, 6.2);
           put(phCenters[standard], 322, entry.obtained, 80, 7);
           put(phCenters[standard], 346, officialStatus(pageData, id, "ph", selected), 75, 7);
         }
@@ -2014,20 +2017,18 @@ ${pageGroups
         const condPattern = state.criteria.cond.items[condStandard]?.p || "1413";
         const condX = 698;
         put(condX, 278, condPattern, 75);
-        put(condX, 300, officialLot(cond), 85, 6.2);
+        put(condX, 300, officialLot(cond, "cond", condStandard), 85, 6.2);
         put(condX, 322, cond.obtained, 80);
         put(condX, 346, officialStatus(pageData, "conductivity", "cond", condStandard), 75);
-        put(785, 278, condPattern, 75);
-        for (const x of [216, 310, 404]) put(x, 414, condPattern, 75);
         const oxygen = pageData.rows?.oxygen || {};
         put(504, 414, state.criteria.oxygen.items[0]?.p, 78);
-        put(504, 436, officialLot(oxygen), 90, 6.2);
+        put(504, 436, officialLot(oxygen, "oxygen", 0), 90, 6.2);
         put(504, 462, oxygen.obtained, 86);
         put(504, 488, officialStatus(pageData, "oxygen", "oxygen", 0), 78);
         const orp = pageData.rows?.orp || {};
         const orpStandard = Number(orp.standard ?? 0);
         put(602, 414, state.criteria.orp.items[orpStandard]?.p, 78);
-        put(602, 436, officialLot(orp), 90, 6.2);
+        put(602, 436, officialLot(orp, "orp", orpStandard), 90, 6.2);
         put(602, 462, orp.obtained, 86);
         put(602, 488, officialStatus(pageData, "orp", "orp", orpStandard), 78);
         const fieldX = [216, 310, 404];
@@ -2036,14 +2037,14 @@ ${pageGroups
           const entry = pageData.rows?.[id] || {};
           const selected = Number(entry.standard ?? standard);
           putLower(fieldX[standard], 570, state.criteria.turbH.items[selected]?.p, 78, 7, -8);
-          putLower(fieldX[standard], 592, officialLot(entry), 88, 6.2, -10);
+          putLower(fieldX[standard], 592, officialLot(entry, "turbH", selected), 88, 6.2, -10);
           putLower(fieldX[standard], 615, entry.obtained, 82, 7, -13);
           putLower(fieldX[standard], 641, officialStatus(pageData, id, "turbH", selected), 78, 7, -13);
         }
         if (pageData.activity !== "calibration" && isMonday(pageData.date) && pageData.potableCollected) {
           const chlorine = pageData.rows?.chlorine || {};
           putLower(602, 570, state.criteria.chlorine.items[0]?.p, 82, 7, -8);
-          putLower(602, 592, officialLot(chlorine), 88, 6.2, -10);
+          putLower(602, 592, officialLot(chlorine, "chlorine", 0), 88, 6.2, -10);
           putLower(602, 615, chlorine.obtained, 82, 7, -13);
           putLower(602, 641, officialStatus(pageData, "chlorine", "chlorine", 0), 78, 7, -13);
         }
