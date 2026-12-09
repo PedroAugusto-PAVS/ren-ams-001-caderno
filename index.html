@@ -1003,7 +1003,14 @@
       state.active = Math.max(0, state.pages.indexOf(initiallyActivePage));
       if (!state.criteria) state.criteria = structuredClone(defaultCriteria);
       if (!Array.isArray(state.lots)) state.lots = [];
+      if (!Array.isArray(state.equipmentCatalog)) state.equipmentCatalog = [];
       if (!state.view) state.view = "pages";
+      const equipmentTypes = [
+        { key: "multi", label: "Multiparâmetro" },
+        { key: "thermometer", label: "Termômetro do ar" },
+        { key: "turbidimeter", label: "Turbidímetro" },
+        { key: "chlorimeter", label: "Clorímetro" },
+      ];
       function standardNumber(value, key) {
         const text = String(value ?? "").trim();
         if (key === "cond") return Number(text.replace(/\./g, "").replace(",", "."));
@@ -1055,7 +1062,7 @@
         const previousLotCode = (entry) =>
           entry.lot || state.lots.find((lot) => lot.id === entry.lotRef)?.code || "não informado";
         for (const p of allPages) {
-          p.activity = isMonday(p.date) ? "calibration" : p.activity || "verification";
+          p.activity ||= isMonday(p.date) ? "calibration" : "verification";
           p.potableCollected ??= false;
           const oldRows = p.rows || {};
           const rows = Object.fromEntries(
@@ -1128,22 +1135,23 @@
         state.formVersion = 4;
       }
       migrateCaderno();
-      function applyMondayCalibration() {
+      function applyActivityDefaults() {
         for (const folder of state.folders || [])
           for (const p of folder.pages || [])
-            p.activity = isMonday(p.date) ? "calibration" : p.activity || "verification";
+            p.activity ||= isMonday(p.date) ? "calibration" : "verification";
       }
-      applyMondayCalibration();
+      applyActivityDefaults();
       function normalizeBackupState(incoming) {
         const current = state;
         try {
           state = {
             ...incoming,
             lots: Array.isArray(incoming.lots) ? incoming.lots : [],
+            equipmentCatalog: Array.isArray(incoming.equipmentCatalog) ? incoming.equipmentCatalog : [],
           };
           ensureFolders();
           migrateCaderno();
-          applyMondayCalibration();
+          applyActivityDefaults();
           return state;
         } finally {
           state = current;
@@ -1202,8 +1210,7 @@
             state.criteria[t.dataset.ci].items[+t.dataset.i][t.dataset.bound] =
               Number(t.value);
             persist();
-            if (state.view === "lots") renderLots();
-            else renderSheet();
+            renderCurrentView();
           })
         );
       }
@@ -1276,6 +1283,67 @@
           })
         );
       }
+      function equipmentFor(type) {
+        return state.equipmentCatalog.filter((item) => item.type === type);
+      }
+      function renderEquipmentCatalog() {
+        const rows = state.equipmentCatalog
+          .map((item, index) => {
+            const types = equipmentTypes
+              .map((type) => `<option value="${type.key}" ${item.type === type.key ? "selected" : ""}>${type.label}</option>`)
+              .join("");
+            return `<tr><td><select class="cell-input" data-equipment-index="${index}" data-equipment-field="type">${types}</select></td><td><input class="cell-input" data-equipment-index="${index}" data-equipment-field="equipmentId" value="${esc(item.equipmentId)}" placeholder="ID do equipamento"></td><td><input class="cell-input" data-equipment-index="${index}" data-equipment-field="model" value="${esc(item.model)}" placeholder="Nome / modelo"></td><td><button class="btn" data-remove-equipment="${index}">Remover</button></td></tr>`;
+          })
+          .join("");
+        $("#sheet").innerHTML = `<div class="sheet-head"><div><div class="kicker">CADASTRO CENTRAL</div><h2>Equipamentos</h2><p>Cadastre o tipo, o ID e o nome ou modelo. Os IDs cadastrados poderão ser selecionados na ficha.</p></div><button class="btn primary" id="addEquipment">＋ Adicionar equipamento</button></div>${state.equipmentCatalog.length ? `<div class="table-wrap" style="margin-top:18px"><table style="min-width:640px"><thead><tr><th>Tipo</th><th>ID do equipamento</th><th>Nome / modelo</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="subtle" style="padding:32px 12px;text-align:center">Nenhum equipamento cadastrado ainda. Adicione um equipamento para selecioná-lo nas medições.</div>`}`;
+        $("#addEquipment").onclick = () => {
+          state.equipmentCatalog.push({
+            id: globalThis.crypto?.randomUUID?.() || `equipment-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            type: "multi",
+            equipmentId: "",
+            model: "",
+          });
+          persist();
+          renderAll();
+        };
+        $("#sheet").querySelectorAll("[data-equipment-field]").forEach((el) => {
+          const eventName = el.dataset.equipmentField === "type" ? "change" : "input";
+          el.addEventListener(eventName, (event) => {
+            const item = state.equipmentCatalog[+event.target.dataset.equipmentIndex];
+            const field = event.target.dataset.equipmentField;
+            item[field] = event.target.value;
+            if (field === "equipmentId" || field === "model") {
+              for (const folder of state.folders || []) for (const p of folder.pages || []) {
+                if (p.equipmentRefs?.[item.type] !== item.id) continue;
+                p.ids ||= {};
+                p.ids[item.type] = item.equipmentId;
+                if (item.type === "multi") p.equipment = item.model;
+              }
+            }
+            persist();
+            if (event.target.dataset.equipmentField === "type") renderAll();
+          });
+        });
+        $("#sheet").querySelectorAll("[data-remove-equipment]").forEach((button) =>
+          button.addEventListener("click", () => {
+            state.equipmentCatalog.splice(+button.dataset.removeEquipment, 1);
+            persist();
+            renderAll();
+          })
+        );
+      }
+      function equipmentSelector(type, p) {
+        const items = equipmentFor(type);
+        const legacyValue = p.ids?.[type] || (type === "turbidimeter" ? p.ids?.other || "" : "");
+        if (!items.length) {
+          return `<input class="cell-input" data-equipment-manual="${type}" value="${esc(legacyValue)}" placeholder="Cadastre ou digite o ID">`;
+        }
+        const selectedRef = p.equipmentRefs?.[type] && items.some((item) => item.id === p.equipmentRefs[type])
+          ? p.equipmentRefs[type]
+          : items.find((item) => item.equipmentId && item.equipmentId === legacyValue)?.id || (legacyValue ? "__manual__" : "");
+        const options = items.map((item) => `<option value="${esc(item.id)}" ${selectedRef === item.id ? "selected" : ""}>${esc(item.equipmentId || "Sem ID")} · ${esc(item.model || "Sem nome / modelo")}</option>`).join("");
+        return `<select class="cell-input" data-equipment-select="${type}" aria-label="ID ${equipmentTypes.find((item) => item.key === type)?.label || type}"><option value="" ${!selectedRef ? "selected" : ""}>Selecione um equipamento</option>${options}<option value="__manual__" ${selectedRef === "__manual__" ? "selected" : ""}>Digitar ID manualmente</option></select>${selectedRef === "__manual__" ? `<input class="cell-input" data-equipment-manual="${type}" value="${esc(legacyValue)}" placeholder="ID do equipamento">` : ""}`;
+      }
       function tabsUI() {
         const root = $("#tabs");
         root.innerHTML = "";
@@ -1288,10 +1356,19 @@
           renderAll();
         };
         root.appendChild(lotsTab);
+        const equipmentTab = document.createElement("button");
+        equipmentTab.className = "tab" + (state.view === "equipment" ? " active" : "");
+        equipmentTab.textContent = "Equipamentos";
+        equipmentTab.onclick = () => {
+          state.view = "equipment";
+          persist();
+          renderAll();
+        };
+        root.appendChild(equipmentTab);
         state.pages.forEach((p, i) => {
           const b = document.createElement("button");
           b.className =
-            "tab" + (state.view !== "lots" && i === state.active ? " active" : "");
+            "tab" + (!["lots", "equipment"].includes(state.view) && i === state.active ? " active" : "");
           b.textContent = `Página ${p.page || i + 1}`;
           b.onclick = () => {
             state.active = i;
@@ -1410,12 +1487,12 @@
         }</b></div></header>
 <div class="meta-grid"><div class="field"><label>Data</label><input data-meta="date" type="date" value="${
           p.date || ""
-        }"></div><div class="field"><label>Equipamento</label><input data-meta="equipment" value="${esc(
+        }"></div><div class="field"><label>Nome / modelo do equipamento</label><input data-meta="equipment" value="${esc(
           p.equipment
         )}" placeholder="Modelo / identificação"></div><div class="field"><label>Responsável</label><input data-meta="responsible" value="${esc(
           p.responsible
         )}" placeholder="Nome"></div></div>
-<div class="meta-grid"><div class="field"><label>Tipo de medição</label><select data-meta="activity" ${isMonday(p.date) ? "disabled title=\"Às segundas-feiras, o tipo é calibração\"" : ""}><option value="calibration" ${p.activity === "calibration" ? "selected" : ""}>Calibração</option><option value="verification" ${p.activity !== "calibration" ? "selected" : ""}>Verificação</option></select></div>${p.activity !== "calibration" && isMonday(p.date) ? `<div class="field"><label for="potableCollected">Coleta de água potável</label><label style="display:flex;align-items:center;gap:8px"><input id="potableCollected" data-meta="potableCollected" type="checkbox" ${p.potableCollected ? "checked" : ""}> Sim, foi coletada</label></div>` : ""}</div>
+<div class="meta-grid"><div class="field"><label>Tipo de medição</label><select data-meta="activity"><option value="calibration" ${p.activity === "calibration" ? "selected" : ""}>Calibração</option><option value="verification" ${p.activity !== "calibration" ? "selected" : ""}>Verificação</option></select></div>${p.activity !== "calibration" && isMonday(p.date) ? `<div class="field"><label for="potableCollected">Coleta de água potável</label><label style="display:flex;align-items:center;gap:8px"><input id="potableCollected" data-meta="potableCollected" type="checkbox" ${p.potableCollected ? "checked" : ""}> Sim, foi coletada</label></div>` : ""}</div>
 ${pageGroups
   .map(
     (group, g) =>
@@ -1459,11 +1536,7 @@ ${pageGroups
         .join("")}</tbody></table></div></section>`
   )
   .join("")}
-<div class="idrow"><div class="field"><label>ID Multiparâmetro</label><input data-id="multi" value="${esc(
-          p.ids.multi || ""
-        )}" placeholder="Identificação"></div><div class="field"><label>ID Turbidímetro / Clorímetro</label><input data-id="other" value="${esc(
-          p.ids.other || ""
-        )}" placeholder="Identificação dos equipamentos"></div></div>
+<div class="idrow"><div class="field"><label>ID Multiparâmetro</label>${equipmentSelector("multi", p)}</div><div class="field"><label>ID Termômetro do ar</label>${equipmentSelector("thermometer", p)}</div><div class="field"><label>ID Turbidímetro</label>${equipmentSelector("turbidimeter", p)}</div><div class="field"><label>ID Clorímetro</label>${equipmentSelector("chlorimeter", p)}</div></div>
 <div class="field notes"><label>Observações</label><textarea data-meta="notes" placeholder="Anotações de campo">${esc(
           p.notes
         )}</textarea><div class="print-notes">${esc(p.notes).replace(/\n/g, "<br>")}</div></div>
@@ -1485,7 +1558,7 @@ ${pageGroups
                 p.date = value;
                 p.activity = isMonday(p.date) ? "calibration" : wasMonday ? "verification" : p.activity || "verification";
               } else if (field === "activity") {
-                p.activity = isMonday(p.date) ? "calibration" : value;
+                p.activity = value;
               } else {
                 p[field] = value;
               }
@@ -1497,14 +1570,29 @@ ${pageGroups
             };
             el.addEventListener(el.tagName === "SELECT" || el.type === "checkbox" ? "change" : "input", update);
           });
-        $("#sheet")
-          .querySelectorAll("[data-id]")
-          .forEach((el) =>
-            el.addEventListener("input", (e) => {
-              p.ids[e.target.dataset.id] = e.target.value;
-              persist();
-            })
-          );
+        p.ids ||= {};
+        p.equipmentRefs ||= {};
+        $("#sheet").querySelectorAll("[data-equipment-select]").forEach((el) =>
+          el.addEventListener("change", (event) => {
+            const type = event.target.dataset.equipmentSelect;
+            const value = event.target.value;
+            const selected = state.equipmentCatalog.find((item) => item.id === value);
+            p.equipmentRefs[type] = selected?.id || "";
+            if (value !== "__manual__") p.ids[type] = selected?.equipmentId || "";
+            if (type === "multi" && value !== "__manual__") p.equipment = selected?.model || "";
+            persist();
+            syncMeta();
+            renderSheet();
+          })
+        );
+        $("#sheet").querySelectorAll("[data-equipment-manual]").forEach((el) =>
+          el.addEventListener("input", (event) => {
+            const type = event.target.dataset.equipmentManual;
+            p.ids[type] = event.target.value;
+            p.equipmentRefs[type] = "";
+            persist();
+          })
+        );
         $("#sheet")
           .querySelectorAll(".cell-input[data-g]")
           .forEach((el) =>
@@ -1534,8 +1622,7 @@ ${pageGroups
                 if (field === "lot") p.rows[k].manualLot = true;
               }
             persist();
-            if (state.view === "lots") renderLots();
-            else renderSheet();
+            renderCurrentView();
             })
           );
         $("#sheet")
@@ -1578,20 +1665,26 @@ ${pageGroups
           $("#" + id).value = p?.[key] ?? "";
         $("#autoMode").checked = state.auto;
       }
+      function renderCurrentView() {
+        if (state.view === "lots") renderLots();
+        else if (state.view === "equipment") renderEquipmentCatalog();
+        else renderSheet();
+      }
       function renderAll() {
         foldersUI();
         tabsUI();
         syncMeta();
         criteriaUI();
         const hasPages = state.pages.length > 0;
+        const catalogView = ["lots", "equipment"].includes(state.view);
         for (const id of ["deletePage", "print", "demoCurrent", "demoAll"])
-          $("#" + id).hidden = state.view === "lots" || (!hasPages && id !== "deletePage");
+          $("#" + id).hidden = catalogView || (!hasPages && id !== "deletePage");
         $("#printAll").disabled = !hasPages;
+        $("#printAll").hidden = catalogView || !hasPages;
         for (const id of ["recordDate", "equipment", "responsible", "reviewer", "pageNo", "autoMode"])
-          $("#" + id).disabled = !hasPages;
+          $("#" + id).disabled = catalogView || !hasPages;
         if (!$("#deletePagePanel").hidden) renderDeletePageList();
-        if (state.view === "lots") renderLots();
-        else renderSheet();
+        renderCurrentView();
       }
       function foldersUI() {
         const select = $("#folderSelect");
@@ -1650,8 +1743,7 @@ ${pageGroups
       $("#autoMode").addEventListener("change", (e) => {
         state.auto = e.target.checked;
         persist();
-        if (state.view === "lots") renderLots();
-        else renderSheet();
+        renderCurrentView();
       });
       [
         ["recordDate", "date"],
@@ -1675,8 +1767,7 @@ ${pageGroups
             renderAll();
           }
           if (key === "reviewer") {
-            if (state.view === "lots") renderLots();
-            else renderSheet();
+            renderCurrentView();
           }
         })
       );
@@ -2031,7 +2122,10 @@ ${pageGroups
         put(286, 204, pageData.date ? new Date(pageData.date + "T12:00:00").toLocaleDateString("pt-BR") : "", 190, 7);
         put(733, 204, pageData.activity === "calibration" ? "X" : "", 15, 7);
         put(806, 204, pageData.activity === "calibration" ? "" : "X", 15, 7);
-        put(306, 224, pageData.ids?.multi || pageData.equipment, 180, 6.5);
+        put(306, 224, [pageData.ids?.multi, pageData.equipment].filter(Boolean).join(" · "), 180, 6);
+        put(535, 224, pageData.ids?.thermometer, 100, 6);
+        putLower(310, 543, pageData.ids?.turbidimeter || pageData.ids?.other, 100, 6);
+        putLower(535, 543, pageData.ids?.chlorimeter, 100, 6);
         const phCenters = [216, 310, 404, 504, 602];
         for (let standard = 0; standard < pHCount; standard++) {
           const id = `ph-${standard}`;
@@ -2170,6 +2264,11 @@ ${pageGroups
           for (const lot of incoming.lots) lotsById.set(lot.id, lot);
           state.lots = [...lotsById.values()];
         }
+        if (Array.isArray(incoming.equipmentCatalog)) {
+          const equipmentById = new Map(state.equipmentCatalog.map((item) => [item.id, item]));
+          for (const item of incoming.equipmentCatalog) equipmentById.set(item.id, item);
+          state.equipmentCatalog = [...equipmentById.values()];
+        }
         state.auto = !!incoming.auto;
       }
       $("#backupExport").onclick = downloadBackup;
@@ -2215,7 +2314,7 @@ ${pageGroups
           )
         )
           return;
-        state = { ...pendingBackup, active: 0, lots: pendingBackup.lots || [], view: "pages" };
+        state = { ...pendingBackup, active: 0, lots: pendingBackup.lots || [], equipmentCatalog: pendingBackup.equipmentCatalog || [], view: "pages" };
         ensureFolders();
         selectedDeleteIndexes.clear();
         pendingBackup = null;
