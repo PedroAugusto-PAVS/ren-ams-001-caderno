@@ -958,9 +958,9 @@
           },
         ];
       }
-      const fresh = () => ({
-        date: new Date().toISOString().slice(0, 10),
-        activity: "verification",
+      const fresh = (date = new Date().toISOString().slice(0, 10)) => ({
+        date,
+        activity: isMonday(date) ? "calibration" : "verification",
         potableCollected: false,
         equipment: "",
         responsible: "",
@@ -1055,7 +1055,7 @@
         const previousLotCode = (entry) =>
           entry.lot || state.lots.find((lot) => lot.id === entry.lotRef)?.code || "não informado";
         for (const p of allPages) {
-          p.activity ||= "verification";
+          p.activity = isMonday(p.date) ? "calibration" : p.activity || "verification";
           p.potableCollected ??= false;
           const oldRows = p.rows || {};
           const rows = Object.fromEntries(
@@ -1128,6 +1128,12 @@
         state.formVersion = 4;
       }
       migrateCaderno();
+      function applyMondayCalibration() {
+        for (const folder of state.folders || [])
+          for (const p of folder.pages || [])
+            p.activity = isMonday(p.date) ? "calibration" : p.activity || "verification";
+      }
+      applyMondayCalibration();
       function normalizeBackupState(incoming) {
         const current = state;
         try {
@@ -1137,6 +1143,7 @@
           };
           ensureFolders();
           migrateCaderno();
+          applyMondayCalibration();
           return state;
         } finally {
           state = current;
@@ -1408,7 +1415,7 @@
         )}" placeholder="Modelo / identificação"></div><div class="field"><label>Responsável</label><input data-meta="responsible" value="${esc(
           p.responsible
         )}" placeholder="Nome"></div></div>
-<div class="meta-grid"><div class="field"><label>Tipo de medição</label><select data-meta="activity"><option value="calibration" ${p.activity === "calibration" ? "selected" : ""}>Calibração</option><option value="verification" ${p.activity !== "calibration" ? "selected" : ""}>Verificação</option></select></div>${p.activity !== "calibration" && isMonday(p.date) ? `<div class="field"><label for="potableCollected">Coleta de água potável</label><label style="display:flex;align-items:center;gap:8px"><input id="potableCollected" data-meta="potableCollected" type="checkbox" ${p.potableCollected ? "checked" : ""}> Sim, foi coletada</label></div>` : ""}</div>
+<div class="meta-grid"><div class="field"><label>Tipo de medição</label><select data-meta="activity" ${isMonday(p.date) ? "disabled title=\"Às segundas-feiras, o tipo é calibração\"" : ""}><option value="calibration" ${p.activity === "calibration" ? "selected" : ""}>Calibração</option><option value="verification" ${p.activity !== "calibration" ? "selected" : ""}>Verificação</option></select></div>${p.activity !== "calibration" && isMonday(p.date) ? `<div class="field"><label for="potableCollected">Coleta de água potável</label><label style="display:flex;align-items:center;gap:8px"><input id="potableCollected" data-meta="potableCollected" type="checkbox" ${p.potableCollected ? "checked" : ""}> Sim, foi coletada</label></div>` : ""}</div>
 ${pageGroups
   .map(
     (group, g) =>
@@ -1472,7 +1479,16 @@ ${pageGroups
           .forEach((el) => {
             const update = (e) => {
               const field = e.target.dataset.meta;
-              p[field] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+              const value = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+              if (field === "date") {
+                const wasMonday = isMonday(p.date);
+                p.date = value;
+                p.activity = isMonday(p.date) ? "calibration" : wasMonday ? "verification" : p.activity || "verification";
+              } else if (field === "activity") {
+                p.activity = isMonday(p.date) ? "calibration" : value;
+              } else {
+                p[field] = value;
+              }
               if (field === "notes")
                 $("#sheet").querySelector(".print-notes").innerHTML = esc(p.notes).replace(/\n/g, "<br>");
               persist();
@@ -1776,8 +1792,7 @@ ${pageGroups
           return;
         }
         for (const date of missing) {
-          const n = fresh();
-          n.date = date;
+          const n = fresh(date);
           state.pages.push(n);
         }
         selectedDeleteIndexes.clear();
