@@ -1968,6 +1968,10 @@ ${pageGroups
         columns.ph.forEach((x, index) => {
           if (index >= phCount) blankColumn(x, rows.top);
         });
+        // The second conductivity column in the upper block has no reading
+        // in this form; the three middle conductivity columns are also blank.
+        blankColumn(columns.topCond[1], rows.top);
+        columns.middleCond.forEach((x) => blankColumn(x, rows.middle));
         blankColumn(columns.fieldTurbidity[3], rows.field);
         const chlorineApplies = pageData.activity !== "calibration" && isMonday(pageData.date) && pageData.potableCollected;
         if (!chlorineApplies) blankColumn(columns.fieldChlorine, rows.field);
